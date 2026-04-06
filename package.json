@@ -1,0 +1,106 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useAuth } from '../contexts/AuthContext';
+import api from '../services/api';
+
+export default function AttendancePage() {
+  const { user } = useAuth();
+  const [students, setStudents] = useState([]);
+  const [selectedStudentId, setSelectedStudentId] = useState('');
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [status, setStatus] = useState('Present');
+  const [records, setRecords] = useState([]);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+
+  const canSave = user?.role === 'Admin' || user?.role === 'Teacher';
+
+  const loadData = async () => {
+    const [studentRes, recordsRes] = await Promise.all([api.get('/students'), api.get('/attendance')]);
+    setStudents(studentRes.data);
+    setRecords(recordsRes.data);
+    if (!selectedStudentId && studentRes.data[0]) {
+      setSelectedStudentId(String(studentRes.data[0].id));
+    }
+  };
+
+  useEffect(() => {
+    loadData().catch((err) => setError(err.response?.data?.message || 'Unable to load attendance'));
+  }, []);
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setError('');
+    setMessage('');
+    try {
+      await api.post('/attendance', {
+        studentId: Number(selectedStudentId),
+        attendanceDate: date,
+        status
+      });
+      setMessage('Attendance saved successfully.');
+      await loadData();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Unable to save attendance');
+    }
+  };
+
+  const latest = useMemo(() => records.slice(0, 15), [records]);
+
+  return (
+    <div>
+      <h2>Attendance</h2>
+      {message && <div className="success-box">{message}</div>}
+      {error && <div className="error-box">{error}</div>}
+      {canSave ? (
+        <form onSubmit={handleSave} className="card form-grid compact-grid">
+          <label>
+            Student
+            <select value={selectedStudentId} onChange={(e) => setSelectedStudentId(e.target.value)}>
+              {students.map((student) => (
+                <option key={student.id} value={student.id}>{student.fullName} - {student.className}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Date
+            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+          </label>
+          <label>
+            Status
+            <select value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option>Present</option>
+              <option>Absent</option>
+              <option>Late</option>
+              <option>Excused</option>
+            </select>
+          </label>
+          <button type="submit">Save Attendance</button>
+        </form>
+      ) : null}
+
+      <div className="table-wrap card">
+        <h3>Recent Attendance Records</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Student</th>
+              <th>Class</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {latest.map((record) => (
+              <tr key={record.id}>
+                <td>{record.attendanceDate}</td>
+                <td>{record.fullName}</td>
+                <td>{record.className}</td>
+                <td>{record.status}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,140 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useAuth } from '../contexts/AuthContext';
+import api from '../services/api';
+
+export default function StudentsPage() {
+  const { user } = useAuth();
+  const [students, setStudents] = useState([]);
+  const [academicYears, setAcademicYears] = useState([]);
+  const [promotions, setPromotions] = useState([]);
+  const [selectedYear, setSelectedYear] = useState('');
+  const [classFilter, setClassFilter] = useState('');
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  const canPromote = user?.role === 'Admin';
+
+  const load = async () => {
+    const requests = [api.get('/students'), api.get('/students/academic-years')];
+    if (canPromote) requests.push(api.get('/students/promotions'));
+    const results = await Promise.all(requests);
+    setStudents(results[0].data);
+    setAcademicYears(results[1].data);
+    const nextYear = results[1].data.find((year) => !year.isActive) || results[1].data[0];
+    if (!selectedYear && nextYear) setSelectedYear(String(nextYear.id));
+    if (canPromote) setPromotions(results[2].data);
+  };
+
+  useEffect(() => {
+    load().catch((err) => setError(err.response?.data?.message || 'Unable to load student data'));
+  }, []);
+
+  const filteredStudents = useMemo(() => {
+    return classFilter ? students.filter((student) => student.className === classFilter) : students;
+  }, [students, classFilter]);
+
+  const classOptions = useMemo(() => [...new Set(students.map((student) => student.className))], [students]);
+
+  const promoteYear = async () => {
+    setError('');
+    setMessage('');
+    try {
+      const { data } = await api.post('/students/promote-year', { nextAcademicYearId: Number(selectedYear) });
+      setMessage(`${data.message}. Promoted: ${data.promotedCount}. Completed Grade 6: ${data.graduatedCount}.`);
+      await load();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Unable to promote students');
+    }
+  };
+
+  return (
+    <div>
+      <h2>Compiled Student List</h2>
+      <p className="page-intro">Infant Department: Infant 1 and Infant 2. Primary Department: Grade 1 to Grade 6.</p>
+      {message && <div className="success-box">{message}</div>}
+      {error && <div className="error-box">{error}</div>}
+
+      <div className="card form-grid compact-grid">
+        <label>
+          Filter by class
+          <select value={classFilter} onChange={(e) => setClassFilter(e.target.value)}>
+            <option value="">All classes</option>
+            {classOptions.map((option) => <option key={option} value={option}>{option}</option>)}
+          </select>
+        </label>
+      </div>
+
+      {canPromote && (
+        <div className="card form-grid compact-grid">
+          <div>
+            <h3>Promote Students by Year</h3>
+            <p className="muted-dark">Advances each active student to the next class and switches the active academic year. Grade 6 students are left in place and counted separately.</p>
+          </div>
+          <label>
+            Next academic year
+            <select value={selectedYear} onChange={(e) => setSelectedYear(e.target.value)}>
+              {academicYears.map((year) => <option key={year.id} value={year.id}>{year.label}{year.isActive ? ' (active)' : ''}</option>)}
+            </select>
+          </label>
+          <button type="button" onClick={promoteYear}>Promote Year</button>
+        </div>
+      )}
+
+      <div className="table-wrap card">
+        <table>
+          <thead>
+            <tr>
+              <th>Student Code</th>
+              <th>Name</th>
+              <th>Class</th>
+              <th>Department</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filteredStudents.map((student) => (
+              <tr key={student.id}>
+                <td>{student.studentCode}</td>
+                <td>{student.fullName}</td>
+                <td>{student.className}</td>
+                <td>{student.departmentName}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {canPromote && (
+        <div className="table-wrap card">
+          <h3>Promotion History</h3>
+          <table>
+            <thead>
+              <tr>
+                <th>Student</th>
+                <th>From</th>
+                <th>To</th>
+                <th>Academic Year</th>
+                <th>Date</th>
+              </tr>
+            </thead>
+            <tbody>
+              {promotions.map((item) => (
+                <tr key={item.id}>
+                  <td>{item.studentName}</td>
+                  <td>{item.fromClassName}</td>
+                  <td>{item.toClassName}</td>
+                  <td>{item.academicYearLabel}</td>
+                  <td>{new Date(item.promotedAt).toLocaleString()}</td>
+                </tr>
+              ))}
+              {!promotions.length ? (
+                <tr>
+                  <td colSpan="5">No promotion records yet.</td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}

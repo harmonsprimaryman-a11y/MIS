@@ -1,0 +1,69 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useParams } from 'react-router-dom';
+import api from '../services/api';
+
+export default function ReportPreviewPage() {
+  const { reportId } = useParams();
+  const [report, setReport] = useState(null);
+
+  useEffect(() => {
+    api.get(`/reports/${reportId}`).then((res) => setReport(res.data));
+  }, [reportId]);
+
+  const average = useMemo(() => {
+    if (!report?.subjects?.length) return 0;
+    return Math.round(report.subjects.reduce((sum, subject) => sum + Number(subject.finalGrade), 0) / report.subjects.length);
+  }, [report]);
+
+  if (!report) return <p>Loading report preview...</p>;
+
+  return (
+    <div className="card official-report">
+      <div className="report-header">
+        <h2>{report.schoolName}</h2>
+        <h3>Student Report Card</h3>
+        <p><strong>Academic Year:</strong> {report.academicYearLabel}</p>
+        <p><strong>Term:</strong> {report.term.name}</p>
+      </div>
+
+      <div className="report-meta-grid">
+        <div><strong>Student:</strong> {report.student.fullName}</div>
+        <div><strong>Student Code:</strong> {report.student.studentCode}</div>
+        <div><strong>Class:</strong> {report.student.className}</div>
+        <div><strong>Department:</strong> {report.student.departmentName}</div>
+      </div>
+
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Subject</th>
+              <th>Term Grade</th>
+              <th>Exam Grade</th>
+              <th>Final Grade</th>
+            </tr>
+          </thead>
+          <tbody>
+            {report.subjects.map((subject) => (
+              <tr key={subject.id}>
+                <td>{subject.subjectName}</td>
+                <td>{subject.termGrade}</td>
+                <td>{subject.examGrade}</td>
+                <td>{subject.finalGrade}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="report-meta-grid">
+        <div><strong>Average Final Grade:</strong> {average}</div>
+        <div><strong>Updated:</strong> {new Date(report.updatedAt || report.createdAt).toLocaleString()}</div>
+      </div>
+
+      <p><strong>Teacher Comment:</strong> {report.teacherComment}</p>
+      <p><strong>Admin Comment:</strong> {report.adminComment}</p>
+      <p><strong>Printable PDF:</strong> Use the PDF link from the reports page for the official Jamaica-style layout.</p>
+    </div>
+  );
+}
